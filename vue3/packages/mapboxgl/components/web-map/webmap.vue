@@ -7,7 +7,7 @@ import MapEvents, { MAP_EVENT_NAMES } from '@supermapgis/iclient-components-core
 import { useVmProps, useLocale, useEventListeners } from '@supermapgis/common/hooks/index.common'
 import { addListener, removeListener } from 'resize-detector'
 import { debounce, pick } from 'lodash-es'
-import { onBeforeUnmount, onMounted, ref, watch, computed, useTemplateRef } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, computed, useTemplateRef, getCurrentInstance } from 'vue'
 import { message } from 'ant-design-vue'
 import SmSpin from '@supermapgis/common/components/spin/Spin'
 import { webMapPropsDefault } from './types'
@@ -57,6 +57,7 @@ const emit = defineEmits</* @vue-ignore */WebMapEvents>()
 
 const el = useTemplateRef('el')
 const spinning = ref(props.defaultLoading)
+const errorTipId = getCurrentInstance()!.uid
 
 const componentMap: Record<string, any> = {
   SmZoom,
@@ -97,6 +98,7 @@ let viewModel: InstanceType<typeof WebMapViewModel>
 let __resizeHandler: () => void
 let isUnmounting = false
 let viewModelEventHandlers: Record<string, (e?: any) => void> | undefined
+let mapWithErrorListener: Map | undefined
 
 const { t } = useLocale()
 const { setViewModel } = useVmProps(props, viewModelProps)
@@ -144,11 +146,13 @@ const initializeWebMap = () => {
 
 const registerEvents = () => {
   viewModelEventHandlers = {
+    mapinitialized: e => bindMapError(e.map),
     addlayerssucceeded: e => {
       if (isUnmounting) {
         return
       }
       spinning.value = false
+      bindMapError(e.map)
       mapEvent.setMap(props.target, e.map, viewModel)
       e.map.resize()
       // 绑定map event
@@ -216,6 +220,7 @@ const registerEvents = () => {
       if (isUnmounting) {
         return
       }
+      unbindMapError()
       mapEvent.deleteMap(props.target)
     }
   }
@@ -254,7 +259,7 @@ const notifyErrorTip = ({
   defaultTip,
   showErrorMsg = true
 }: {
-  e?: any
+  e?: { error?: unknown }
   defaultTip: string
   showErrorMsg?: boolean
 }) => {
@@ -263,13 +268,38 @@ const notifyErrorTip = ({
   }
   let msg = ''
   if (showErrorMsg) {
-    if (e.error && e.error.message) {
-      msg = e.error.message
-    } else if (typeof e.error === 'string') {
-      msg = e.error
+    const error = e?.error
+    if (error && typeof error === 'object' && 'message' in error && error.message) {
+      msg = String(error.message)
+    } else if (typeof error === 'string') {
+      msg = error
     }
   }
-  message.error(t(`webmap.${defaultTip}`) + msg)
+  // 仅合并同一地图实例中相同文案的提示；原始失败事件仍逐条透传给宿主。
+  message.error({
+    key: JSON.stringify([errorTipId, defaultTip, msg]),
+    content: t(`webmap.${defaultTip}`) + msg
+  })
+}
+
+const handleMapError = (event: { error?: unknown }) => {
+  notifyErrorTip({ e: event, defaultTip: 'getLayerInfoFailed' })
+}
+
+const unbindMapError = () => {
+  mapWithErrorListener?.off('error', handleMapError)
+  mapWithErrorListener = undefined
+}
+
+// 瓦片等运行时资源失败只触发底层 error，初始化时订阅以覆盖首屏加载失败。
+const bindMapError = (map: Map) => {
+  if (isUnmounting || mapWithErrorListener === map) {
+    return
+  }
+  // 初始化和加载完成可能传入同一实例；换图时只解绑本组件自己的监听。
+  unbindMapError()
+  mapWithErrorListener = map
+  map.on('error', handleMapError)
 }
 
 const unregisterEvents = () => {
@@ -285,6 +315,7 @@ const cleanupWebMap = () => {
   }
   isUnmounting = true
   unregisterEvents()
+  unbindMapError()
   mapEvent.deleteMap(props.target)
   if (viewModel && viewModel.cleanWebMap) {
     viewModel.cleanWebMap()
