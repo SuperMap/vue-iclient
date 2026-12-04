@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createApp, h, nextTick, reactive, ref } from 'vue'
-import { init, use } from 'echarts'
+import { init, use, type SeriesModel } from 'echarts'
+import type LineSymbol from 'echarts/lib/chart/helper/Symbol.js'
 import { radarNodeStyleExtension } from '../../utils/chart-radar-view'
+import { hollowLineColorExtension, type ChartHighlightOption } from '../../utils/chart-node-highlight'
 import { useChart } from '../useChart'
 
 const dataRequest = vi.hoisted(() => ({
@@ -54,6 +56,12 @@ vi.mock('@supermapgis/iclient-components-core/core/utils/EchartsDataService', ()
           }]
         })
       }
+      if (this.datasetOptions?.[0]?.seriesType === 'line') {
+        return Promise.resolve({
+          series: [{ name: 'line', type: 'line', data: [20, 40, 60] }],
+          xAxis: [{ data: ['A', 'B', 'C'] }]
+        })
+      }
       return Promise.resolve({
         series: [
           { name: 'first', type: 'radar', data: [{ name: 'first', value: [20, 40, 60] }] },
@@ -79,11 +87,11 @@ vi.mock('@supermapgis/iclient-components-core/core/utils/EchartsDataService', ()
   }
 }))
 
-use(radarNodeStyleExtension)
+use([radarNodeStyleExtension, hollowLineColorExtension])
 const cleanup: (() => void)[] = []
 afterEach(() => cleanup.splice(0).forEach(dispose => dispose()))
 
-async function createChart(colors: unknown[]) {
+async function createChart(colors: unknown[], symbol = 'circle') {
   const chart = init(null, undefined, { renderer: 'svg', ssr: true, width: 400, height: 288 })
   const props = reactive({
     seriesType: 'radar',
@@ -95,13 +103,13 @@ async function createChart(colors: unknown[]) {
       radar: { indicator: [] },
       series: colors.map(color => ({
         type: 'radar',
-        symbol: 'circle',
+        symbol,
         itemStyle: { color },
         data: []
       }))
     },
     highlightColor: '#01ffff',
-    highlightOptions: [],
+    highlightOptions: [] as ChartHighlightOption[],
     theme: {},
     autoresize: false
   })
@@ -134,7 +142,64 @@ async function createChart(colors: unknown[]) {
       .filter(element => '__dimIdx' in element)
       .map(element => element.style.fill)
   }
-  return { hook, props, render }
+  return { chart, hook, props, render }
+}
+
+async function createLineChart() {
+  const chart = init(null, undefined, { renderer: 'svg', ssr: true, width: 400, height: 288 })
+  const props = reactive({
+    seriesType: 'line',
+    dataset: { type: 'geoJSON', geoJSON: {} },
+    datasetOptions: [{ seriesType: 'line' }],
+    options: {
+      animation: false,
+      color: ['#3fb1e3'],
+      xAxis: { type: 'category' },
+      yAxis: {},
+      tooltip: { show: true, trigger: 'axis' },
+      series: [{ type: 'line', symbol: 'emptyCircle', symbolSize: 8, showAllSymbol: true, lineStyle: { color: '#3fb1e3' } }]
+    },
+    background: '#27323e',
+    highlightColor: '#01ffff',
+    highlightOptions: [] as ChartHighlightOption[],
+    theme: {},
+    autoresize: false
+  })
+  let hook!: ReturnType<typeof useChart>
+  const app = createApp({
+    setup() {
+      hook = useChart({
+        props, emit: vi.fn(), viewModel: ref({}),
+        chartRef: ref({ chart, resize: vi.fn(), hideLoading: vi.fn() }),
+        mapNotLoadedTip: () => false
+      })
+      return () => h('div')
+    }
+  })
+  app.mount(document.createElement('div'))
+  cleanup.push(() => {
+    app.unmount()
+    chart.dispose()
+  })
+  await vi.waitFor(() => expect(hook._chartOptions.value.series?.[0]?.data).toHaveLength(3))
+  async function render() {
+    await nextTick()
+    chart.setOption(hook._chartOptions.value, hook.chartUpdateOptions.value)
+    // 提示框使用系列视觉色，不应因空心节点的填充色丢失描边颜色。
+    const chartModel = (chart as unknown as { getModel(): { getSeriesByIndex(index: number): SeriesModel } }).getModel()
+    const series = chartModel.getSeriesByIndex(0)
+    return [0, 1, 2].map(index => {
+      const symbol = series.getData().getItemGraphicEl(index) as LineSymbol
+      const tooltip = series.formatTooltip(index, true)
+      const block = typeof tooltip === 'object' && tooltip.type === 'section' ? tooltip.blocks[0] : undefined
+      return {
+        style: symbol.getSymbolPath().style,
+        tooltipColor: series.getDataParams(index).color,
+        defaultTooltipColor: block?.type === 'nameValue' ? block.markerColor : undefined
+      }
+    })
+  }
+  return { props, render }
 }
 
 async function createGaugeChart(
@@ -187,6 +252,49 @@ async function createGaugeChart(
 }
 
 describe('bound chart highlight colors', () => {
+  it.each(['emptyCircle', 'circle'])('highlights individual %s radar dimensions without recoloring other points or the legend', async symbol => {
+    const { chart, props, render } = await createChart(['#3fb1e3', '#6be6c1'], symbol)
+    const key = symbol === 'emptyCircle' ? 'stroke' : 'fill'
+    const getColors = () => chart.getZr().storage.getDisplayList(true)
+      .filter(element => '__dimIdx' in element)
+      .map(element => element.style[key])
+    const base = ['#3fb1e3', '#6be6c1'].flatMap(color => Array(3).fill(color))
+    await render()
+    expect(getColors()).toEqual(base)
+    props.highlightOptions = [{ seriesIndex: [0], dataIndex: 0, dimensionIndex: 1 }]
+    await render()
+    expect(getColors()).toEqual(['#3fb1e3', '#01ffff', '#3fb1e3', ...base.slice(3)])
+    expect(chart.getVisual({ seriesIndex: 0, dataIndex: 0 }, 'color')).toBe('#3fb1e3')
+    props.highlightOptions = []
+    await render()
+    expect(getColors()).toEqual(base)
+  })
+
+  it('keeps hollow line fill while matching the outline and both tooltip paths, including after switching to solid', async () => {
+    const { props, render } = await createLineChart()
+    const expectStyles = async (fill: string[], stroke: (string | undefined)[], tooltipColors: string[]) => {
+      const items = await render()
+      expect(items.map(item => item.style.fill)).toEqual(fill)
+      if (stroke.length) {
+        expect(items.map(item => item.style.stroke)).toEqual(stroke)
+      }
+      expect(items.map(item => item.tooltipColor)).toEqual(tooltipColors)
+      expect(items.map(item => item.defaultTooltipColor)).toEqual(tooltipColors)
+    }
+    const palette = '#3fb1e3'
+    const highlighted = [palette, '#01ffff', palette]
+    const fills = Array(3).fill(props.background)
+    const normal = Array(3).fill(palette)
+    await expectStyles(fills, normal, normal)
+    props.highlightOptions = [{ seriesIndex: [0], dataIndex: 1 }]
+    await expectStyles(fills, highlighted, highlighted)
+    props.highlightOptions = []
+    await expectStyles(fills, normal, normal)
+    props.options.series[0].symbol = 'circle'
+    props.highlightOptions = [{ seriesIndex: [0], dataIndex: 1 }]
+    await expectStyles(highlighted, [], highlighted)
+  })
+
   it('uses the latest configured gauge title when a pending request resolves', async () => {
     let resolveRequest!: (value: { series: Array<{ name: string; type: string; data: Array<{ value: number; name: string }> }> }) => void
     dataRequest.pending = new Promise(resolve => { resolveRequest = resolve })

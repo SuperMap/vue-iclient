@@ -12,6 +12,7 @@ import {
 import { fitChartAxisLayout } from '../utils/chart-axis-layout'
 import { applyArabicDigitsToChartOptions } from '../utils/chart-arabic-number'
 import { withRadarTooltipDimensions } from '@supermapgis/common/utils/chart-tooltip'
+import { usesHollowCircle, withChartNodeHighlights, type ChartHighlightOption } from '../utils/chart-node-highlight'
 import EchartsDataService from '@supermapgis/iclient-components-core/core/utils/EchartsDataService'
 import {
   getFeatureCenter,
@@ -69,6 +70,7 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
   const chartSize = ref({ width: 0, height: 0 })
   const chartTheme = ref({})
   const echartOptions = ref({})
+  const explicitNodeHighlights = shallowRef<{ options: ChartHighlightOption[]; color?: string }>()
   const datasetChange = ref(false)
   const dataSeriesCache = ref({})
   const tablePopupProps = ref({} as any)
@@ -158,7 +160,7 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
       if (isRingShine) {
         dataOptions.series = _createRingShineHighlight(series, highlightOptions)
       } else {
-        setItemStyleColor(true, series)
+        setItemStyleColor(false, series, highlightOptions)
       }
     }
 
@@ -276,13 +278,13 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
       if (!isLineSerie) {
         return serie
       }
-      const useEmptyCircle =
-        serie.symbol === 'emptyCircle' || serie.__bxSymbolDisplay === 'emptyCircle'
-      if (!useEmptyCircle) {
-        return serie
+      if (!usesHollowCircle(serie)) {
+        return { ...serie, __smHollowLineUsesStroke: false }
       }
       const nextSerie = cloneDeep(serie)
       const hasThreshold = getThresholdDatas(props.thresholdConfig || [], seriesIndex).length > 0
+      nextSerie.__bxSymbolDisplay = 'emptyCircle'
+      nextSerie.__smHollowLineUsesStroke = !hasThreshold
       const backgroundColor = props.background || '#fff'
       const fillColor =
         typeof nextSerie?.itemStyle?.color === 'object'
@@ -556,10 +558,8 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
       : []
 
     return series.reduce((result: any[], serie: any, seriesIndex: number) => {
-      const useEmptyCircle =
-        serie?.symbol === 'emptyCircle' || serie?.__bxSymbolDisplay === 'emptyCircle'
       const visualMapItem = visualMapList.find((item: any) => item.seriesIndex === seriesIndex)
-      if (!useEmptyCircle || !visualMapItem?.pieces?.length || !Array.isArray(serie?.data) || !serie.data.length) {
+      if (!usesHollowCircle(serie) || !visualMapItem?.pieces?.length || !Array.isArray(serie?.data) || !serie.data.length) {
         return result
       }
 
@@ -601,6 +601,7 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
         type: 'custom',
         coordinateSystem: 'cartesian2d',
         __bxThresholdNodeOverlay: true,
+        __bxThresholdNodeSourceIndex: seriesIndex,
         silent: true,
         animation: false,
         z: (serie?.z ?? 2) + 2,
@@ -943,9 +944,13 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
           series: [...(currentOptions?.series || []), ...customSeries.value]
         }
       : currentOptions
-    return withRadarTooltipDimensions(
-      applyArabicDigitsToChartOptions(fitChartAxisLayout(options, chartSize.value))
+    const highlight = explicitNodeHighlights.value
+    const nodeOptions = withChartNodeHighlights(
+      options,
+      highlight?.options ?? getConfiguredHighlights(),
+      highlight?.color ?? props.highlightColor
     )
+    return withRadarTooltipDimensions(applyArabicDigitsToChartOptions(fitChartAxisLayout(nodeOptions, chartSize.value)))
   })
 
   const chartUpdateOptions = ref<{ replaceMerge: string[]; notMerge?: boolean }>({
@@ -1186,32 +1191,38 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
     )
   }
 
+  function getConfiguredHighlights(): ChartHighlightOption[] {
+    const options = props.options?.highlightOptions
+    return options?.length ? options : props.highlightOptions ?? []
+  }
+
   function setItemStyleColor(
     isSet = true,
     series?: any[],
-    highlightOptions = props.highlightOptions,
-    color = props.highlightColor
+    highlightOptions?: ChartHighlightOption[],
+    color?: string
   ) {
+    const highlights = highlightOptions ?? getConfiguredHighlights()
+    const highlightColor = color ?? props.highlightColor
     const targetSeries = series || cloneDeep(echartOptions.value?.series) || []
     targetSeries.forEach((serie: any, seriesIndex: number) => {
-      const dataIndexs = highlightOptions?.map((item: any) => {
-        if (item.seriesIndex && item.seriesIndex.includes(seriesIndex)) {
-          return item.dataIndex
+      const configured = props.options?.series?.[seriesIndex]
+      if ((serie.type ?? props.seriesType) === 'line' && (usesHollowCircle(serie) || usesHollowCircle(configured))) {
+        return
+      }
+      const colors = new Map<number, string | undefined>()
+      for (const item of highlights) {
+        if (item.dimensionIndex === undefined && item.seriesIndex?.includes(seriesIndex) && !colors.has(item.dataIndex)) {
+          colors.set(item.dataIndex, item.color || highlightColor)
         }
-      })
-      const colors = highlightOptions?.map((item: any) => {
-        if (item.seriesIndex && item.seriesIndex.includes(seriesIndex)) {
-          return item.color || color
-        }
-      })
+      }
       serie.itemStyle = serie.itemStyle || { color: '' }
       // 高亮只覆盖命中的数据；普通色从原始配置读取，避免清除高亮后丢失自定义色或嵌套旧回调。
-      const normalColor = props.options?.series?.[seriesIndex]?.itemStyle?.color
+      const normalColor = configured?.itemStyle?.color
       serie.itemStyle.color = (params: any) => {
         const { dataIndex, color } = params
-        const index = dataIndexs?.indexOf(dataIndex)
-        if (index > -1) {
-          return colors[index]
+        if (colors.has(dataIndex)) {
+          return colors.get(dataIndex)
         } else if (serie.type === 'pie') {
           const colorGroup = _handlerColorGroup(serie.data.length)
           return colorGroup[dataIndex]
@@ -1221,6 +1232,9 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
       }
     })
     if (isSet) {
+      if (!series) {
+        explicitNodeHighlights.value = highlightOptions ? { options: highlightOptions, color } : undefined
+      }
       echartOptions.value = { ...echartOptions.value, series: targetSeries }
     }
   }

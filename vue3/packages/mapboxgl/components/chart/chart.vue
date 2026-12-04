@@ -46,8 +46,9 @@ import SmCollapseCard from '@supermapgis/common/components/collapse-card/collaps
 import TablePopup from '@supermapgis/common/components/table-popup/table-popup.vue'
 import type { Map } from 'mapbox-gl'
 import { radarNodeStyleExtension } from '@supermapgis/common/utils/chart-radar-view'
+import { hollowLineColorExtension } from '@supermapgis/common/utils/chart-node-highlight'
 
-useECharts(radarNodeStyleExtension)
+useECharts([radarNodeStyleExtension, hollowLineColorExtension])
 
 const name = 'SmChart'
 defineOptions({
