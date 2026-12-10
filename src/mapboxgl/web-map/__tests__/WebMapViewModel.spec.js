@@ -200,6 +200,15 @@ describe('WebMapViewModel.spec', () => {
     jest.restoreAllMocks();
     jest.useRealTimers();
   });
+  it('getAppreciableLayers keeps layer metadata', () => {
+    const layer = { id: 'layer-with-metadata', metadata: { refreshInterval: 2 } };
+    const getLayers = jest.fn().mockReturnValue([layer]);
+    const viewModel = Object.create(WebMapViewModel.prototype);
+    viewModel._handler = { getLayers };
+
+    expect(viewModel.getAppreciableLayers()).toEqual([layer]);
+    expect(getLayers).toHaveBeenCalledWith(false);
+  });
   it('add uniqueLayer point preferServer true', async done => {
     const id = {
       ...uniqueLayer_point,
