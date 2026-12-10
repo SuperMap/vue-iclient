@@ -116,7 +116,7 @@ interface MapHandler {
   getLayerCatalog: () => any[];
   getLegends: () => any[];
   getLegendInfos: () => any[];
-  getLayers: () => any[];
+  getLayers: (removeExtral?: boolean) => any[];
   rectifyLayersOrder: (appreciableLayers: any[], topLayerBeforeId?: string) => void;
   getWebMapType: () => any;
   setLayersVisible: (layers: Array<Record<string, any>>, visibility: 'visible' | 'none', isSetVisible: boolean) => void;
@@ -296,7 +296,7 @@ export default class WebMapViewModel extends Events {
   }
 
   getAppreciableLayers() {
-    return this._handler.getLayers();
+    return this._handler.getLayers(false);
   }
 
   getLegendInfos() {
