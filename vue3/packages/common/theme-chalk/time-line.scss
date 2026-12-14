@@ -1,0 +1,9 @@
+@use './mixins/mixins.scss' as *;
+
+@include b(time-line) {
+  position: relative;
+  width: 600px;
+  height: 80px;
+  overflow: hidden;
+  box-sizing: border-box;
+}

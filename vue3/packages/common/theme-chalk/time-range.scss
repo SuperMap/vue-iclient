@@ -1,0 +1,8 @@
+@use './mixins/mixins.scss' as *;
+
+@include b(time-range) {
+  position: relative;
+  width: 600px;
+  height: 80px;
+  box-sizing: border-box;
+}

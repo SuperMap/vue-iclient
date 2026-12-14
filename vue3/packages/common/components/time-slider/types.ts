@@ -31,6 +31,14 @@ export const timeSliderProps = () => ({
     type: Array<any>,
     default: () => []
   },
+  defaultPostion: {
+    type: String,
+    default: ''
+  },
+  formatter: {
+    type: [String, Function],
+    default: ''
+  },
   label: {
     type:  Object as () => Label,
     default: () => ({})
@@ -55,6 +63,8 @@ export interface TimeSliderProps extends ThemeProps {
   playInterval?: number,
   duration?: number,
   data?: Array<any>,
+  defaultPostion?: string,
+  formatter?: string | ((timestamp: number) => string),
   label?: Label,
   lineStyle?: lineStyle,
   checkpointStyle?: Object,
@@ -68,7 +78,7 @@ export interface TimeSliderEmitsMap {
   playing: [],
   pause: [],
   end: [],
-  timeplayerplaychanged: []
+  timeplayerplaychanged: [boolean]
 }
 
 export type TimeSliderEmits = ShortEmits<TimeSliderEmitsMap>

@@ -25,7 +25,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, watch, onMounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import type {
   TimeSliderProps,
   TimeSliderEmits
@@ -62,7 +62,7 @@ const showLabel = computed(() => {
   }
   return props.label.show;
 });
-const formatter = computed(() => (props.label || {}).formatter);
+const formatter = computed(() => props.formatter || (props.label || {}).formatter);
 const newThemeStyle = computed(() => Object.assign(props.themeStyle || {}));
 const newLabelStyle = computed(() => {
   const labelStyle = { color: textColorStyle, ...props.label };
@@ -106,8 +106,12 @@ const mouseCurrent = computed(() => {
   if (isDataDuration.value && (!props.data || props.data.length === 0)) {
     return '';
   }
-  const current = mouseTime.value + startValue.value;
-  return formatTime(current);
+  if (isDataDuration.value) {
+    // 数据模式 mouseTime 是距起点的秒偏移，叠加起点绝对毫秒时间戳。
+    const start = toMillis(startValue.value);
+    return formatTime(Number.isFinite(start) ? start + mouseTime.value * 1000 : mouseTime.value);
+  }
+  return formatTime(mouseTime.value);
 });
 const lineStyleHeight = computed(() => {
   if (props.lineStyle && Object.prototype.hasOwnProperty.call(props.lineStyle, 'height')) {
@@ -140,9 +144,17 @@ const checkPointStyle = computed(() => {
 const dataDuration = computed(() => {
   if (isDataDuration.value) {
     const data = props.data || [];
-    const start = parseInt(data[0]) || 0;
-    const end = data.length > 1 ? parseInt(data[data.length - 1]) : start;
-    return end - start || 0;
+    if (data.length < 2) {
+      return 0;
+    }
+    // currentTime 以毫秒推进，dataDuration 保持秒为单位（getPercent/playbackRate 按秒计算）。
+    // 统一换算兼容秒级/毫秒级/日期字符串：毫秒差 /1000 还原为秒。
+    const start = toMillis(data[0]);
+    const end = toMillis(data[data.length - 1]);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) {
+      return 0;
+    }
+    return Math.max((end - start) / 1000, 0);
   }
   return 0;
 });
@@ -225,6 +237,21 @@ const setCurrentTime = (time) => {
   }
 };
 
+// 与 Vue2/MD 的 defaultPostion 保持一致：按百分比重置初始播放位置。
+const applyDefaultPosition = () => {
+  const raw = String(props.defaultPostion || '').trim();
+  if (!raw.endsWith('%')) {
+    return;
+  }
+  const percent = parseFloat(raw) / 100;
+  if (!Number.isFinite(percent)) {
+    return;
+  }
+  const total = isDataDuration.value ? dataDuration.value : (props.duration || 0);
+  setCurrentTime(percent * total);
+  updateDom();
+};
+
 const getTotalDistance = (className = uniqueId.value) => {
   // @ts-ignore
   return document.getElementsByClassName(className)[0].offsetWidth;
@@ -257,7 +284,6 @@ const clamp = (number, min, max) => {
 };
 
 const enableInterval_ = () => {
-  console.log('进入paly监听')
   playState.value = true;
   if (updateInterval.value) return;
 
@@ -312,19 +338,53 @@ const requestNamedAnimationFrame = (name: string, fn: Function) => {
   return name;
 };
 
-const formatTime = (timestamp: number) => {
-  if (formatter.value) return formatter.value(timestamp);
+// 时间点可能来自秒级/毫秒级时间戳，也可能是日期字符串或空值。
+// 统一解析：数字按秒/毫秒换算，其余交给 dayjs 解析；失败时回退原始值，
+// 避免起始/终点标签显示 Invalid Date。
+type TimePoint = number | string | null | undefined;
 
-  const defaultFormat = isDataDuration.value ? 'YYYY-MM-DD HH:mm:ss' : 'HH:mm:ss';
-  const date = isDataDuration.value
-    ? timestamp2Date(timestamp)
-    : duration2Date(props.duration);
+// 全角标点（：、／、－、空格等）在时序字段里很常见，dayjs 无法解析。
+// 统一归一化成半角后再解析，保证 "12-01 17：51：00" 与 "12-01 17:51:00" 等价。
+const normalizeTimeText = (value: string) => value
+  .replace(/[：]/g, ':')
+  .replace(/[／]/g, '/')
+  .replace(/[－—–]/g, '-')
+  .replace(/[　]/g, ' ');
 
-  return dayjs(date, defaultFormat).isValid() ? date : timestamp;
+// 统一把时间点换算成毫秒时间戳：秒级/毫秒级数字，或 dayjs 可解析的日期字符串。
+// 播放进度、时间事件与标签共用这一套换算，避免各处重复 parseInt 造成单位不一致。
+const toMillis = (value: TimePoint): number => {
+  if (value === void 0 || value === null || value === '') {
+    return NaN;
+  }
+  if (typeof value === 'number' || /^-?\d+(\.\d+)?$/.test(String(value))) {
+    const numeric = Number(value);
+    // 10 位左右是秒级时间戳（需 *1000），13 位左右已是毫秒级。
+    return Math.abs(numeric) < 1e11 ? numeric * 1000 : numeric;
+  }
+  // dayjs 对 "12-01 17:51:00"（无年份）也能稳定解析，归一化全角后直接解析。
+  return dayjs(normalizeTimeText(String(value))).valueOf();
 };
 
-const timestamp2Date = (timestamp: number) => {
-  return timestamp ? dayjs(timestamp * 1000).format('YYYY-MM-DD HH:mm:ss') : '';
+const toDayjs = (value: TimePoint) => {
+  const millis = toMillis(value);
+  return Number.isFinite(millis) ? dayjs(millis) : dayjs(NaN);
+};
+
+const formatTime = (timestamp: TimePoint) => {
+  if (typeof formatter.value === 'function') return formatter.value(timestamp);
+
+  if (!isDataDuration.value) {
+    // 时长模式展示相对时间，日期 formatter 不适用；非数字时间点（空值/字符串）按 0 处理。
+    return duration2Date(Number(timestamp) || 0);
+  }
+
+  const pattern = typeof formatter.value === 'string' && formatter.value
+    ? formatter.value
+    : 'YYYY-MM-DD HH:mm:ss';
+  const date = toDayjs(timestamp);
+  // 与 Vue2/MD 一致：解析失败回退原始值，保证标签始终显示可读时间。
+  return date.isValid() ? date.format(pattern) : timestamp;
 };
 
 const duration2Date = (duration: number) => {
@@ -346,9 +406,25 @@ const getZeroPlaceholder = (val: number) => {
   }
 };
 
+// 圆点滑块靠动态 CSS 定位：.sm-progress-control:before 本身没有 left，
+// 需要写入 .<uniqueId>::before { left: X }。document.styleSheets[0] 可能是
+// 跨域样式表（insertRule 抛 SecurityError）或空表，导致圆点永远停在起点。
+// 用组件专属的 <style> 节点 + textContent 写入，绕开跨域样式表限制。
+let sliderStyleEl: HTMLStyleElement | null = null;
+const sliderRules = new Map<string, string>();
 const modifySliderBarStyle = (style, ruleName = `.${uniqueId.value}::before`) => {
-  // @ts-ignore
-  document.styleSheets[0].addRule(ruleName, style);
+  if (typeof document === 'undefined') {
+    return;
+  }
+  if (!sliderStyleEl || !sliderStyleEl.isConnected) {
+    sliderStyleEl = document.createElement('style');
+    sliderStyleEl.setAttribute('data-sm-time-slider', uniqueId.value);
+    document.head.appendChild(sliderStyleEl);
+  }
+  sliderRules.set(ruleName, style);
+  sliderStyleEl.textContent = Array.from(sliderRules.entries())
+    .map(([selector, decl]) => `${selector} { ${decl} }`)
+    .join('\n');
 };
 
 const emitPlaying = () => {
@@ -367,18 +443,19 @@ const emitEnd = () => {
 };
 
 const emitTimePlayerPlay = () => {
-  emit('timeplayerplaychanged');
+  emit('timeplayerplaychanged', playState.value);
   return playState.value;
 };
 
 const timePlayerChange = () => {
-  const currentTimeStamp = currentTime.value + startValue.value * 1000;
+  // currentTime 是从起点算起的毫秒偏移，加上起点的绝对毫秒时间戳得到当前时刻。
+  const startMillis = isDataDuration.value ? toMillis(startValue.value) : 0;
+  const currentTimeStamp = currentTime.value + (Number.isFinite(startMillis) ? startMillis : 0);
   if (isDataDuration.value) {
     const lastIndex: number = props.data.findIndex((val, index) => {
       if (index < props.data.length - 1) {
-        const nextData = props.data[index + 1];
-        const timestamp = val * 1000;
-        const nextTimestamp = nextData * 1000;
+        const timestamp = toMillis(val);
+        const nextTimestamp = toMillis(props.data[index + 1]);
         if (timestamp <= currentTimeStamp && nextTimestamp > currentTimeStamp) return true;
       }
       return false;
@@ -429,6 +506,10 @@ watch(() => currentTime.value, () => {
   emit('timeplayerchanged', result);
 }, { immediate: true });
 
+watch(() => props.defaultPostion, () => {
+  applyDefaultPosition();
+}, { immediate: true });
+
 watch(() => props.autoPlay, () => {
   props.autoPlay ? emitPlaying() : emitPause();
 }, { immediate: true });
@@ -442,6 +523,22 @@ onMounted(() => {
   bindMouseMove('mousemove', handleMouseMove);
   bindMouseMove('click', handleMouseClick);
   init();
+});
+
+onBeforeUnmount(() => {
+  if (updateInterval.value) {
+    clearInterval(updateInterval.value);
+    updateInterval.value = null;
+  }
+  for (const id of rafIds_.value) {
+    cancelAnimationFrame(id);
+  }
+  rafIds_.value.clear();
+  if (sliderStyleEl && sliderStyleEl.parentNode) {
+    sliderStyleEl.parentNode.removeChild(sliderStyleEl);
+    sliderStyleEl = null;
+  }
+  interact(`.${uniqueId.value}`).unset();
 });
 
 </script>
