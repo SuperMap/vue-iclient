@@ -141,7 +141,10 @@ const chartOptions = computed(() => {
   const itemStyle = {
     ...inputItemStyle,
     itemSize: inputItemStyle.itemSize ?? timelineSymbolSize,
-    color: inputItemStyle.color || checkpointStyle.borderColor,
+    // 与 Vue2 的 emptyCircle 一致：圆点用不透明的底色填充 + 主色描边。
+    // 填充不能取主题文字色（带 0.65 透明度），否则轨道线会透进圆点，
+    // 看起来像每个时间点被一条横线贯穿。
+    color: inputItemStyle.color || avatarBackground,
     borderColor: inputItemStyle.borderColor || checkpointStyle.color || primaryColor,
     borderWidth: inputItemStyle.borderWidth ?? 2
   }

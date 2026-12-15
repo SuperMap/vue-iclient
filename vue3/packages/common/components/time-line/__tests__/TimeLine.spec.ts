@@ -149,9 +149,24 @@ describe('SmTimeLine', () => {
     // 轴向线跟随文字色 0.45 透明度，与 MapDashboard 主题映射一致。
     expect(timeline.lineStyle.color).not.toBe('#91A4C4')
     expect(timeline.lineStyle.color).toMatch(/^rgba\(/)
-    // 轴点默认使用主题色描边，高亮态交换填充与描边。
-    expect(timeline.itemStyle).toMatchObject({ color: '#91A4C4', borderColor: '#CB7C3F' })
-    expect(timeline.emphasis.itemStyle).toMatchObject({ color: '#CB7C3F', borderColor: '#91A4C4' })
+    // 轴点沿用 Vue2 的 emptyCircle：不透明底色填充 + 主题色描边，高亮态交换填充与描边。
+    expect(timeline.itemStyle).toMatchObject({ color: '#fff', borderColor: '#CB7C3F' })
+    expect(timeline.emphasis.itemStyle).toMatchObject({ color: '#CB7C3F', borderColor: '#fff' })
+    wrapper.unmount()
+  })
+
+  it('fills dots with an opaque color so the rail never shows through', () => {
+    const wrapper = mount(TimeLine, {
+      props: { data: timestamps, textColor: 'rgba(255, 255, 255, 0.65)' }
+    })
+
+    const timeline = getTimeline(wrapper)
+    // 主题文字色带 0.65 透明度，直接当填充会让横向轨道线透出圆点（看起来像被横线贯穿）。
+    expect(timeline.itemStyle.color).toBe('#fff')
+    expect(timeline.progress.itemStyle.color).toBe('#fff')
+    // 描边和标签仍沿用带透明度的文字色，保持主题观感。
+    expect(timeline.checkpointStyle.borderColor).toBe('rgba(255, 255, 255, 0.65)')
+    expect(timeline.label.color).toBe('rgba(255, 255, 255, 0.65)')
     wrapper.unmount()
   })
 
