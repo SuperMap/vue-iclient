@@ -13,7 +13,7 @@ describe('Indicator animation', () => {
     await wrapper.setProps({ num: 1000 })
     await wrapper.setProps({ animated: false })
     await nextTick()
-    expect(wrapper.find('.sm-component-indicator__num').text()).toBe('1000')
+    expect(wrapper.find('.sm-component-indicator__num').text()).toBe('1,000')
 
     await wrapper.setProps({ num: 200 })
     await nextTick()
@@ -29,5 +29,53 @@ describe('Indicator animation', () => {
 
     wrapper.unmount()
     getData.mockRestore()
+  })
+})
+
+describe('Indicator content fit', () => {
+  it('fits changing content and releases observers without changing the declared font size', async () => {
+    const frames: FrameRequestCallback[] = []
+    const callbacks: Array<() => void> = []
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { callbacks.push(callback) }
+      observe() {}
+      disconnect = disconnect
+    })
+    vi.stubGlobal('MutationObserver', class {
+      constructor(callback: () => void) { callbacks.push(callback) }
+      observe() {}
+      disconnect = disconnect
+    })
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length })
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    const wrapper = mount(Indicator, { props: { num: 388.31, autoFit: true, fontSize: 26 } })
+    try {
+      const content = wrapper.find('.sm-component-indicator__content')
+      Object.defineProperties(wrapper.element, { clientWidth: { value: 100 }, clientHeight: { value: 40 } })
+      Object.defineProperties(content.element, { scrollWidth: { value: 200, configurable: true }, scrollHeight: { value: 40 } })
+      frames.splice(0).forEach(callback => callback(0))
+      await nextTick()
+      expect(content.attributes('style')).toContain('scale(0.5)')
+      Object.defineProperty(content.element, 'scrollWidth', { value: 400 })
+      callbacks.forEach(callback => callback())
+      frames.splice(0).forEach(callback => callback(0))
+      await nextTick()
+      expect(content.attributes('style')).toContain('scale(0.25)')
+      expect(wrapper.props('fontSize')).toBe(26)
+      await wrapper.setProps({ autoFit: false })
+      expect(content.attributes('style') ?? '').not.toContain('scale(')
+      expect(disconnect).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps the default manual rendering unchanged', () => {
+    const wrapper = mount(Indicator, { props: { num: 100 } })
+    expect(wrapper.props('autoFit')).toBe(false)
+    expect(wrapper.find('.sm-component-indicator__content').attributes('style') ?? '').not.toContain('scale(')
+    wrapper.unmount()
   })
 })

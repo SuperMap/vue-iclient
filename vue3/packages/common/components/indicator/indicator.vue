@@ -1,6 +1,6 @@
 <template>
-  <div class="sm-component-indicator" :style="containerBgStyle" @click="handleClick">
-    <div :class="`sm-component-indicator__content sm-component-indicator__content-${mode}`">
+  <div ref="indicatorRef" class="sm-component-indicator" :style="containerBgStyle" @click="handleClick">
+    <div ref="contentRef" :class="`sm-component-indicator__content sm-component-indicator__content-${mode}`" :style="fitStyle">
       <span
         v-show="showTitleUnit"
         class="sm-component-indicator__title"
@@ -54,6 +54,59 @@ const emit = defineEmits<IndicatorEvents>()
 
 const { t } = useLocale()
 const { textColorStyle, containerBgStyle, colorPrimary } = useTheme(props)
+
+// 默认关闭：仅显式开启的紧凑指标按真实内容收敛，常规手工配置保持原字号。
+const indicatorRef = ref<HTMLElement>()
+const contentRef = ref<HTMLElement>()
+const contentScale = ref(1)
+const fitStyle = computed(() => props.autoFit ? {
+  whiteSpace: 'nowrap' as const,
+  width: 'max-content',
+  flexShrink: 0,
+  transform: `scale(${contentScale.value})`,
+  transformOrigin: 'center'
+} : undefined)
+let fitResizeObserver: ResizeObserver | undefined
+let fitMutationObserver: MutationObserver | undefined
+let fitFrame = 0
+const stopAutoFit = () => {
+  fitResizeObserver?.disconnect()
+  fitMutationObserver?.disconnect()
+  fitResizeObserver = undefined
+  fitMutationObserver = undefined
+  cancelAnimationFrame(fitFrame)
+  fitFrame = 0
+}
+const scheduleAutoFit = () => {
+  if (fitFrame) {
+    return
+  }
+  fitFrame = requestAnimationFrame(() => {
+    fitFrame = 0
+    const host = indicatorRef.value
+    const content = contentRef.value
+    if (!host || !content || !host.clientWidth || !host.clientHeight) {
+      return
+    }
+    contentScale.value = Math.min(1, host.clientWidth / Math.max(1, content.scrollWidth),
+      host.clientHeight / Math.max(1, content.scrollHeight))
+  })
+}
+const updateAutoFit = () => {
+  stopAutoFit()
+  contentScale.value = 1
+  if (!props.autoFit || !indicatorRef.value || !contentRef.value) {
+    return
+  }
+  // 只观察尺寸和文字；不观察 transform 属性，避免缩放自身触发循环。
+  fitResizeObserver = new ResizeObserver(scheduleAutoFit)
+  fitResizeObserver.observe(indicatorRef.value)
+  fitResizeObserver.observe(contentRef.value)
+  fitMutationObserver = new MutationObserver(scheduleAutoFit)
+  fitMutationObserver.observe(contentRef.value, { childList: true, subtree: true, characterData: true })
+  scheduleAutoFit()
+}
+watch(() => props.autoFit, updateAutoFit, { flush: 'post' })
 
 const titleData = ref(props.title ?? t('indicator.title'))
 const unitData = ref(props.unit ?? t('indicator.unit'))
@@ -246,8 +299,10 @@ watch(indicatorNum, val => {
 onMounted(() => {
   indicatorColorData.value = props.indicatorColor || colorPrimary.value
   partsOfPropsWatcher()
+  updateAutoFit()
 })
 onBeforeUnmount(() => {
+  stopAutoFit()
   restService?.remove('getdatasucceeded')
 })
 useTimer(props, { timing })

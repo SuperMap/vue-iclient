@@ -10,6 +10,7 @@ import {
   handleMultiGradient
 } from '@supermapgis/common/utils/theme/chart'
 import { fitChartAxisLayout } from '../utils/chart-axis-layout'
+import { withMediaSeries } from '../utils/chart-media-options'
 import { applyArabicDigitsToChartOptions } from '../utils/chart-arabic-number'
 import { withRadarTooltipDimensions } from '@supermapgis/common/utils/chart-tooltip'
 import { usesHollowCircle, withChartNodeHighlights, type ChartHighlightOption } from '../utils/chart-node-highlight'
@@ -950,7 +951,7 @@ export function useChart({ props, emit, viewModel, chartRef, mapNotLoadedTip }: 
       highlight?.options ?? getConfiguredHighlights(),
       highlight?.color ?? props.highlightColor
     )
-    return withRadarTooltipDimensions(applyArabicDigitsToChartOptions(fitChartAxisLayout(nodeOptions, chartSize.value)))
+    return withMediaSeries(withRadarTooltipDimensions(applyArabicDigitsToChartOptions(fitChartAxisLayout(nodeOptions, chartSize.value))))
   })
 
   const chartUpdateOptions = ref<{ replaceMerge: string[]; notMerge?: boolean }>({
