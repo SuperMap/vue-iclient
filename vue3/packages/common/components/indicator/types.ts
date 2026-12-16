@@ -29,6 +29,7 @@ export const indicatorProps = () => ({
   },
   url: String,
   proxy: String,
+  autoFit: { type: Boolean, default: false },
   animated: {
     type: Boolean,
     default: false
@@ -82,6 +83,7 @@ export interface IndicatorProps extends ThemeProps, TimerProps {
   num?: string | number,
   url?: string,
   proxy?: string,
+  autoFit?: boolean,
   animated?: boolean,
   duration?: string | number,
   decimals?: number,
