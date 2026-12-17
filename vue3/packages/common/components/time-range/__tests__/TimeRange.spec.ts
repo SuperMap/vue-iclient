@@ -86,6 +86,60 @@ describe('SmTimeRange', () => {
     wrapper.unmount()
   })
 
+  it('keeps detail labels on hover without leaking lineHeight into ECharts 6 slider', () => {
+    // ECharts 6 把 textStyle.lineHeight 计入 detail label 行距；面板默认 56 会把
+    // “日期\n时间”两行撑出容器，hover 手柄时看不到起止时间。组件需剔除该值并显式
+    // 声明 hover 显示手柄标签。
+    const wrapper = mount(TimeRange, {
+      props: {
+        data: dates,
+        textStyle: { color: '#fff', fontSize: 14, lineHeight: 56 }
+      }
+    })
+
+    const zoom = getDataZoom(wrapper)
+    expect(zoom.showDetail).toBe(true)
+    expect(zoom.emphasis).toEqual({ handleLabel: { show: true } })
+    expect(zoom.textStyle.color).toBe('#fff')
+    expect(zoom.textStyle.fontSize).toBe(14)
+    expect(zoom.textStyle.lineHeight).toBeUndefined()
+    // 手柄标签在手外侧渲染，两端留边距避免贴边(尤其 end=末尾)时被画布裁切。
+    expect(zoom.left).toBe(90)
+    expect(zoom.right).toBe(90)
+    wrapper.unmount()
+  })
+
+  it('keeps the default formatted range slider long', () => {
+    const wrapper = mount(TimeRange, { props: { formatter: 'MM-DD HH:mm:ss', data: dates } })
+    const zoom = getDataZoom(wrapper)
+    expect(zoom.left).toBeLessThan(75)
+    expect(zoom.right).toBeLessThan(75)
+    wrapper.unmount()
+  })
+  it('reserves usable slider space when the container narrows', async () => {
+    let resize: ResizeObserverCallback | undefined
+    const disconnect = vi.fn()
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { resize = callback }
+      observe() {}
+      disconnect = disconnect
+    })
+    const wrapper = mount(TimeRange, { props: { data: dates, textStyle: { fontSize: 14 } } })
+    try {
+      resize?.([{ contentRect: { width: 150 } } as ResizeObserverEntry], {} as ResizeObserver)
+      await wrapper.vm.$nextTick()
+      const zoom = getDataZoom(wrapper)
+      expect(150 - zoom.left - zoom.right).toBeGreaterThanOrEqual(24)
+      expect(zoom.textStyle.fontSize).toBeLessThan(14)
+      resize?.([{ contentRect: { width: 600 } } as ResizeObserverEntry], {} as ResizeObserver)
+      await wrapper.vm.$nextTick()
+      expect(getDataZoom(wrapper).textStyle.fontSize).toBe(14)
+    } finally {
+      wrapper.unmount()
+      vi.unstubAllGlobals()
+    }
+    expect(disconnect).toHaveBeenCalled()
+  })
   it('keeps explicit colors and falls back to the theme after clearing them', async () => {
     const wrapper = mount(TimeRange, {
       props: {

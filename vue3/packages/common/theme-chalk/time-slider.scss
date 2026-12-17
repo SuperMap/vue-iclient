@@ -4,6 +4,12 @@
 
 @include b(time-slider) {
   width: 578px;
+
+  // 画布容器宽度可由用户拖拽改变；写死 578px 会在窄容器(overflow:hidden)里
+  // 把贴在组件右边缘的结束标签 .sm-end-node(right:0) 挤出可视区，表现为
+  // 末尾时间显示不全/消失。限定不超过容器宽度，窄容器下自适应收缩，宽容器
+  // 下仍保持 578px 原尺寸。
+  max-width: 100%;
   height: 80px;
   display: inline-flex;
   align-items: center;
@@ -38,7 +44,11 @@
 
   .sm-progress-control-wrapper {
     position: relative;
-    width: calc(100% - 36px);
+
+    // 36px = 播放按钮 24px + 左侧 margin 12px。若只减 36px，wrapper 右边缘
+    // 恰好贴齐组件右边缘，结束标签 .sm-end-node(right:0) 的末位文字会被
+    // 画布节点边缘裁掉，表现为「末尾显示不全」。再减 12px 在右侧留对称余量。
+    width: calc(100% - 48px);
 
     @include spacing-margin(12px, left, false);
   }
