@@ -111,6 +111,17 @@ describe('SmTimeLine', () => {
     wrapper.unmount()
   })
 
+  it('keeps the tooltip 16px above the hovered point and appends it to the body', () => {
+    const wrapper = mount(TimeLine, { props: { data: timestamps } })
+    const option = wrapper.findComponent({ name: 'VChart' }).props('option') as any
+    const position = option.tooltip.position
+
+    expect(option.tooltip.appendToBody).toBe(true)
+
+    expect(position([120, 10], null, null, null, { contentSize: [100, 30] })).toEqual([70, -36])
+    expect(position([120, 60], null, null, null, { contentSize: [100, 30] })).toEqual([70, 14])
+    wrapper.unmount()
+  })
   it('prefers item labels and keeps them in the tooltip for custom data', () => {
     const data = [
       { label: '3月15日数据', value: '2020-03-15' },

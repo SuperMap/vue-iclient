@@ -220,9 +220,10 @@ const chartOptions = computed(() => {
         bottom: props.bottom
       },
       tooltip: {
+        appendToBody: true,
         position: (point: number[], params: any, dom: any, rect: any, size: any) => [
           point[0] - size.contentSize[0] / 2,
-          '-15'
+          point[1] - size.contentSize[1] - 16
         ],
         backgroundColor: tooltipBackground,
         textStyle: {
