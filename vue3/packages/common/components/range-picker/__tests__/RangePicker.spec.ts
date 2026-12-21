@@ -1,4 +1,7 @@
-import { createApp, h, nextTick } from 'vue'
+import { createApp, h, nextTick, shallowRef } from 'vue'
+import { mount } from '@vue/test-utils'
+import { DatePicker } from 'ant-design-vue'
+import dayjs from 'dayjs'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SmRangePicker } from '../RangePicker'
 
@@ -8,15 +11,20 @@ async function renderPicker(props: Record<string, any>, listeners: Record<string
   const host = document.createElement('div')
   document.body.appendChild(host)
   hosts.push(host)
+  const currentProps = shallowRef(props)
   const app = createApp({
     render() {
-      return h(SmRangePicker, { ...props, ...listeners })
+      return h(SmRangePicker, { ...currentProps.value, ...listeners })
     }
   })
   app.mount(host)
   await nextTick()
   return {
     host,
+    async setProps(next: Record<string, unknown>) {
+      currentProps.value = { ...currentProps.value, ...next }
+      await nextTick()
+    },
     inputs: () => Array.from(host.querySelectorAll('input')) as HTMLInputElement[],
     unmount: () => app.unmount()
   }
@@ -37,6 +45,68 @@ afterEach(() => {
 })
 
 describe('SmRangePicker', () => {
+  it('keeps a chosen range after blur and equivalent canvas props are reapplied', async () => {
+    const data = ['2020-01-20 00:00:00', '2020-01-25 00:00:00']
+    const chosen = ['2020-01-21 12:30:00', '2020-01-23 18:45:00']
+    const wrapper = mount(SmRangePicker, {
+      props: { value: [], data, format: 'YYYY-MM-DD HH:mm:ss' }
+    })
+    try {
+      wrapper.findComponent(DatePicker.RangePicker).vm.$emit('change', chosen.map(value => dayjs(value)), chosen)
+      await nextTick()
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(chosen)
+
+      await wrapper.find('input').trigger('blur')
+      await wrapper.setProps({ value: [], data: [...data] })
+      await wrapper.find('input').trigger('focus')
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(chosen)
+      expect(wrapper.emitted('change')).toHaveLength(1)
+
+      await wrapper.setProps({ format: 'YYYY-MM-DD' })
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(['2020-01-21', '2020-01-23'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps a manual clear on equivalent data and initializes a genuinely new time range', async () => {
+    const data = ['2020-01-20', '2020-01-25']
+    const wrapper = mount(SmRangePicker, {
+      props: { value: [], data, showTime: false, format: 'YYYY-MM-DD' }
+    })
+    try {
+      wrapper.findComponent(DatePicker.RangePicker).vm.$emit('change', null, ['', ''])
+      await nextTick()
+      await wrapper.setProps({ value: [], data: [...data] })
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(['', ''])
+
+      await wrapper.setProps({ data: ['2021-02-01', '2021-02-10'] })
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(['2021-02-01', '2021-02-10'])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('applies real external value changes while ignoring equivalent value arrays', async () => {
+    const value = ['2020-01-20', '2020-01-25']
+    const chosen = ['2020-01-21', '2020-01-23']
+    const wrapper = mount(SmRangePicker, {
+      props: { value, showTime: false, format: 'YYYY-MM-DD' }
+    })
+    try {
+      wrapper.findComponent(DatePicker.RangePicker).vm.$emit('change', chosen.map(value => dayjs(value)), chosen)
+      await nextTick()
+      await wrapper.setProps({ value: [...value] })
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(chosen)
+
+      const replacement = ['2022-03-01', '2022-03-15']
+      await wrapper.setProps({ value: replacement })
+      expect(wrapper.findAll('input').map(input => input.element.value)).toEqual(replacement)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('keeps the Vue2 calendar prefix on the root element', async () => {
     const wrapper = await renderPicker({})
     expect(wrapper.host.firstElementChild?.className).toContain('sm-component-calendar-picker')
@@ -147,6 +217,14 @@ describe('SmRangePicker', () => {
     await new Promise(resolve => setTimeout(resolve, 50))
     expect(Array.isArray(payload)).toBe(true)
     expect(Array.isArray(payload?.[1])).toBe(true)
+    expect(wrapper.inputs().map(input => input.value)).toEqual(payload?.[1])
+
+    // Reopening the canvas component must keep the dates chosen in the real calendar.
+    wrapper.inputs()[0].dispatchEvent(new FocusEvent('blur'))
+    await wrapper.setProps({ data: [], value: [] })
+    wrapper.inputs()[0].dispatchEvent(new FocusEvent('focus'))
+    await nextTick()
+    expect(wrapper.inputs().map(input => input.value)).toEqual(payload?.[1])
     wrapper.unmount()
   })
 })

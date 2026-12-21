@@ -68,7 +68,7 @@ export const SmRangePicker = defineComponent({
       props.showTime ? (props.format || undefined) : toDateOnlyFormat(props.format)
     )
 
-    const resolveValue = () => {
+    const resolveValue = (): RangeValue => {
       const parseFormat = props.showTime
         ? (props.valueFormat || props.format)
         : toDateOnlyFormat(props.valueFormat || props.format)
@@ -76,8 +76,7 @@ export const SmRangePicker = defineComponent({
       if (explicit) {
         const first = toDayjs(explicit[0], parseFormat)
         const last = toDayjs(explicit[explicit.length - 1], parseFormat)
-        selected.value = [first, last]
-        return
+        return [first, last]
       }
       // 时序数据按字段值排序后取最小/最大，和 MapDashboard 用时间字段起止时间的逻辑一致；
       // 不能依赖服务返回要素的顺序，否则起始/结束会显示反或者取到非法值。
@@ -85,12 +84,18 @@ export const SmRangePicker = defineComponent({
         .map(value => toDayjs(value, parseFormat))
         .filter((value): value is Dayjs => Boolean(value && value.isValid()))
         .sort((left, right) => left.valueOf() - right.valueOf())
-      selected.value = times.length ? [times[0], times[times.length - 1]] : null
+      return times.length ? [times[0], times[times.length - 1]] : null
     }
-    watch(() => [props.value, props.data, props.valueFormat, props.format, props.showTime], resolveValue, {
-      immediate: true,
-      deep: true
-    })
+    // Canvas selection reevaluates bindings and creates new arrays with the same dates.
+    // Only a change to the resolved timestamps should replace the user's current range.
+    watch(resolveValue, (range, previous) => {
+      if (
+        range?.[0]?.valueOf() !== previous?.[0]?.valueOf() ||
+        range?.[1]?.valueOf() !== previous?.[1]?.valueOf()
+      ) {
+        selected.value = range
+      }
+    }, { immediate: true })
 
     const onChange = (dates: RangeValue, dateStrings: [string, string]) => {
       selected.value = dates
