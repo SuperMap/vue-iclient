@@ -1,8 +1,8 @@
 <template>
-  <div :id="target" class="sm-component-compare">
+  <div :id="target" ref="compareContainer" class="sm-component-compare">
     <template v-if="isRenderWebMap">
-      <SmWebMap v-bind="beforeMapOptions" @load="setBeforeMap"></SmWebMap>
-      <SmWebMap v-bind="afterMapOptions" @load="setAfterMap"></SmWebMap>
+      <SmWebMap v-bind="runtimeBeforeMapOptions" @load="setBeforeMap"></SmWebMap>
+      <SmWebMap v-bind="runtimeAfterMapOptions" @load="setAfterMap"></SmWebMap>
     </template>
     <template v-else-if="slots.beforeMap && slots.afterMap">
       <SlotRender />
@@ -11,7 +11,7 @@
 </template>
 
 <script lang="ts" setup>
-import { withCtx, useSlots, watch, onMounted, onBeforeUnmount, computed } from 'vue'
+import { withCtx, useSlots, watch, onMounted, onBeforeUnmount, computed, ref, useId } from 'vue'
 import CompareViewModel from '@supermapgis/iclient-components-core/mapboxgl/src/CompareViewModel'
 import { useTheme } from '@supermapgis/common/hooks/index.common'
 import { debounce } from 'lodash-es'
@@ -49,6 +49,10 @@ const slots = useSlots()
 // 定义 props
 const props = withDefaults(defineProps<CompareProps>(), ComparePropsDefault)
 const { textColorStyle } = useTheme(props)
+const compareContainer = ref<HTMLElement>()
+const runtimeTarget = 'sm-compare-' + useId()
+const runtimeBeforeMapOptions = computed(() => ({ ...props.beforeMapOptions, target: runtimeTarget + '-before' }))
+const runtimeAfterMapOptions = computed(() => ({ ...props.afterMapOptions, target: runtimeTarget + '-after' }))
 
 const viewModel = new CompareViewModel()
 let beforeMapInstance: mapType
@@ -124,7 +128,7 @@ const hyphenateStyleName = (key: string) =>
   key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
 
 const setSwipeStyle = (style: SwipeStyle = compareSwipeSlideStyle.value) => {
-  const swipeDom = document.querySelector<HTMLElement>(`#${props.target} > .mapboxgl-compare > div`)
+  const swipeDom = compareContainer.value?.querySelector<HTMLElement>('.mapboxgl-compare > div')
   if (swipeDom) {
     for (const key in style) {
       const value = style[key]
@@ -136,7 +140,7 @@ const setSwipeStyle = (style: SwipeStyle = compareSwipeSlideStyle.value) => {
 }
 
 const setSwipeLineStyle = (style: SwipeStyle = compareSwipeLineStyle.value) => {
-  const swipeLineDom = document.querySelector<HTMLElement>(`#${props.target} > .mapboxgl-compare`)
+  const swipeLineDom = compareContainer.value?.querySelector<HTMLElement>('.mapboxgl-compare')
   if (swipeLineDom) {
     for (const key in style) {
       const value = style[key]
@@ -230,10 +234,14 @@ const alignCompareView = () => {
 }
 
 const handleOptionsChange = () => {
+  const container = compareContainer.value
+  if (!container) {
+    return
+  }
   const options: compareOptions = {
     beforeMap: beforeMapInstance,
     afterMap: afterMapInstance,
-    target: props.target,
+    target: container,
     options: {
       orientation: props.orientation,
       mousemove: props.mousemove
@@ -307,7 +315,9 @@ watch(compareSwipeSlideStyle, (next, prev) => {
 onMounted(() => {
   if (props.autoresize) {
     resizeHandler = debounce(resize, 300, { leading: true })
-    addListener(document.getElementById(props.target), resizeHandler)
+    if (compareContainer.value) {
+      addListener(compareContainer.value, resizeHandler)
+    }
   }
 })
 
@@ -318,7 +328,9 @@ onBeforeUnmount(() => {
     readinessTimer = undefined
   }
   if (props.autoresize) {
-    removeListener(document.getElementById(props.target), resizeHandler)
+    if (compareContainer.value) {
+      removeListener(compareContainer.value, resizeHandler)
+    }
   }
 })
 

@@ -7,7 +7,7 @@ export type orientationTypes = 'vertical' | 'horizontal';
 export interface compareOptions {
   beforeMap: mapType;
   afterMap: mapType;
-  target: string;
+  target: string | HTMLElement;
   options?: {
     orientation: orientationTypes;
     mousemove?: boolean;
