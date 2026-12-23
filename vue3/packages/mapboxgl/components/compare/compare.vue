@@ -13,6 +13,7 @@
 <script lang="ts" setup>
 import { withCtx, useSlots, watch, onMounted, onBeforeUnmount, computed, ref, useId } from 'vue'
 import CompareViewModel from '@supermapgis/iclient-components-core/mapboxgl/src/CompareViewModel'
+import mapEvent from '@supermapgis/iclient-components-core/core/types/map-event'
 import { useTheme } from '@supermapgis/common/hooks/index.common'
 import { debounce } from 'lodash-es'
 import { addListener, removeListener } from 'resize-detector'
@@ -53,6 +54,48 @@ const compareContainer = ref<HTMLElement>()
 const runtimeTarget = 'sm-compare-' + useId()
 const runtimeBeforeMapOptions = computed(() => ({ ...props.beforeMapOptions, target: runtimeTarget + '-before' }))
 const runtimeAfterMapOptions = computed(() => ({ ...props.afterMapOptions, target: runtimeTarget + '-after' }))
+
+type CompareSide = 'before' | 'after'
+type CompareMapAlias = { target: string; map: mapType }
+const mapAliases = new Map<CompareSide, CompareMapAlias>()
+
+const getConfiguredTarget = (side: CompareSide): string | undefined => {
+  const mapOptions = side === 'before' ? props.beforeMapOptions : props.afterMapOptions
+  if (!mapOptions || typeof mapOptions !== 'object' || !('target' in mapOptions)) {
+    return undefined
+  }
+  return typeof mapOptions.target === 'string' ? mapOptions.target : undefined
+}
+const getRuntimeTarget = (side: CompareSide) =>
+  side === 'before' ? runtimeBeforeMapOptions.value.target : runtimeAfterMapOptions.value.target
+
+const clearMapAlias = (side: CompareSide, expectedMap?: mapType) => {
+  const alias = mapAliases.get(side)
+  if (!alias || (expectedMap && alias.map !== expectedMap)) {
+    return
+  }
+  if (mapEvent.getMap(alias.target) === alias.map) {
+    mapEvent.deleteMap(alias.target)
+  }
+  mapAliases.delete(side)
+}
+
+const registerMapAlias = (side: CompareSide, map: mapType) => {
+  const target = getConfiguredTarget(side)
+  const runtimeMapTarget = getRuntimeTarget(side)
+  const previous = mapAliases.get(side)
+  if (previous?.target === target && previous.map === map) {
+    return
+  }
+  if (previous) {
+    clearMapAlias(side, previous.map)
+  }
+  if (!target || target === runtimeMapTarget) {
+    return
+  }
+  mapEvent.setMap(target, map, mapEvent.getWebMap(runtimeMapTarget))
+  mapAliases.set(side, { target, map })
+}
 
 const viewModel = new CompareViewModel()
 let beforeMapInstance: mapType
@@ -274,6 +317,7 @@ const setBeforeMap = (params: { map: mapType }) => {
     viewModel.removed()
   }
   beforeMapInstance = params.map
+  registerMapAlias('before', params.map)
   // 以刚加载完成的一侧作为对齐基准：首次挂载时后加载的一侧为准，
   // 切换地图资源时刚重建的一侧为准（新地图按该资源自己的 mapOptions 生成视角）。
   alignSourceMap = params.map
@@ -287,6 +331,7 @@ const setAfterMap = (params: { map: mapType }) => {
     viewModel.removed()
   }
   afterMapInstance = params.map
+  registerMapAlias('after', params.map)
   // 以刚加载完成的一侧作为对齐基准：首次挂载时后加载的一侧为准，
   // 切换地图资源时刚重建的一侧为准（新地图按该资源自己的 mapOptions 生成视角）。
   alignSourceMap = params.map
@@ -294,6 +339,18 @@ const setAfterMap = (params: { map: mapType }) => {
 }
 
 // 监听属性变化
+watch(() => getConfiguredTarget('before'), () => {
+  if (beforeMapInstance) {
+    registerMapAlias('before', beforeMapInstance)
+  }
+})
+
+watch(() => getConfiguredTarget('after'), () => {
+  if (afterMapInstance) {
+    registerMapAlias('after', afterMapInstance)
+  }
+})
+
 watch(additionalOptions, () => {
   handleOptionsChange()
 })
@@ -322,6 +379,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  clearMapAlias('before')
+  clearMapAlias('after')
   viewModel.removed()
   if (readinessTimer) {
     clearTimeout(readinessTimer)

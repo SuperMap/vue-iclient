@@ -28,7 +28,8 @@ export default class CompareViewModel {
     this.removed();
     const { beforeMap, afterMap, target, options } = nextOptions;
     if (beforeMap && afterMap && target) {
-      this.compare = new Compare(beforeMap, afterMap, `#${target}`, options);
+      const container = typeof target === 'string' ? `#${target}` : target;
+      this.compare = new Compare(beforeMap, afterMap, container, options);
     }
   }
 
