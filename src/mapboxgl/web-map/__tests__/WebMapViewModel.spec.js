@@ -631,6 +631,44 @@ describe('WebMapViewModel.spec', () => {
     jest.advanceTimersByTime(0);
   });
 
+  describe('updateSource', () => {
+    it('delegates sourceId and bounds to handler and resolves with handler result', async () => {
+      const viewModel = new WebMapViewModel(commonId, { ...commonOption, map: commonMap }, { ...commonMapOptions });
+      await flushPromises();
+      jest.advanceTimersByTime(0);
+
+      const expectedResult = { updated: true };
+      const updateSourceSpy = jest.spyOn(viewModel._handler, 'updateSource').mockResolvedValue(expectedResult);
+      const bounds = [116.4, 39.4, 117.5, 41.1];
+
+      const result = viewModel.updateSource('source-with-bounds', bounds);
+
+      expect(updateSourceSpy).toHaveBeenCalledTimes(1);
+      expect(updateSourceSpy).toHaveBeenCalledWith('source-with-bounds', bounds);
+      await expect(result).resolves.toBe(expectedResult);
+    });
+
+    it('passes undefined bounds when only sourceId is provided', () => {
+      const viewModel = Object.create(WebMapViewModel.prototype);
+      const updateSource = jest.fn();
+      viewModel._handler = { updateSource };
+
+      const result = viewModel.updateSource('source-without-bounds');
+
+      expect(updateSource).toHaveBeenCalledTimes(1);
+      expect(updateSource).toHaveBeenCalledWith('source-without-bounds', undefined);
+      expect(result).toBeUndefined();
+    });
+
+    it('propagates handler rejection', async () => {
+      const viewModel = Object.create(WebMapViewModel.prototype);
+      const error = new Error('update source failed');
+      viewModel._handler = { updateSource: jest.fn().mockRejectedValue(error) };
+
+      await expect(viewModel.updateSource('broken-source')).rejects.toBe(error);
+    });
+  });
+
   it('add baselayer which is baidu', async done => {
     const callback = function (data) {
       expect(data).not.toBeUndefined();

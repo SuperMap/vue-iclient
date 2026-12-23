@@ -123,6 +123,7 @@ interface MapHandler {
   toggleLayerVisible: (layer: Record<string, any>, visible: boolean) => void;
   echartsLayerResize: () => void;
   updateOverlayLayer: (layerInfo: Record<string, any>, features: any, mergeByField?: string, featureProjection?: string) => void;
+  updateSource: (sourceId: string, bounds?: number[]) => Promise<void> | void;
   copyLayer: (id: string, layerInfo: Record<string, any>) => boolean;
   resize: (keepBounds: boolean) => void;
   setCRS: (crs: CRSOptions | string) => void;
@@ -545,6 +546,10 @@ export default class WebMapViewModel extends Events {
 
   updateOverlayLayer(layerInfo: any, features: any, mergeByField?: string, featureProjection?: string) {
     this._handler.updateOverlayLayer(layerInfo, features, mergeByField, featureProjection);
+  }
+
+  updateSource(sourceId: string, bounds?: number[]) {
+    return this._handler.updateSource(sourceId, bounds);
   }
 
   copyLayer(id: string, layerInfo: Record<string, any>) {
