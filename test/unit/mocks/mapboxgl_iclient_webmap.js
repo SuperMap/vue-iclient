@@ -148,6 +148,7 @@ class WebMap extends Evented {
   _addLabelLayer() {}
   echartsLayerResize() {}
   updateOverlayLayer() {}
+  updateSource() {}
   setRasterTileSize() {}
   setBearing() {}
   setRenderWorldCopies() {}
