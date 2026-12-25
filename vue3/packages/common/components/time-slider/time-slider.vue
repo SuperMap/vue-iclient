@@ -467,6 +467,17 @@ const timePlayerChange = () => {
   }
 };
 
+let componentMounted = false;
+let initialTimeChangeEmitted = false;
+
+const hasInitialTimeData = () => !isDataDuration.value || props.data.length > 0;
+
+const emitInitialTimeChange = () => {
+  if (initialTimeChangeEmitted || !hasInitialTimeData()) return;
+  initialTimeChangeEmitted = true;
+  emit('timeplayerchanged', timePlayerChange());
+};
+
 const init = () => {
   props.autoPlay ? emitPlaying() : emitPause();
 };
@@ -502,9 +513,18 @@ watch(() => currentTime.value, () => {
       currentTime.value = 0;
     }
   }
-  const result = timePlayerChange();
-  emit('timeplayerchanged', result);
+  if (componentMounted && hasInitialTimeData()) {
+    initialTimeChangeEmitted = true;
+    emit('timeplayerchanged', timePlayerChange());
+  }
 }, { immediate: true });
+
+watch(() => props.data?.length ?? 0, async (length, previousLength) => {
+  if (previousLength === 0 && length > 0) {
+    await nextTick();
+    emitInitialTimeChange();
+  }
+}, { flush: 'post' });
 
 watch(() => props.defaultPostion, () => {
   applyDefaultPosition();
@@ -518,8 +538,11 @@ watch(() => playState.value, () => {
   emitTimePlayerPlay();
 }, { immediate: true });
 
-onMounted(() => {
-  nextTick(() => bindDrag(uniqueId.value));
+onMounted(async () => {
+  await nextTick();
+  componentMounted = true;
+  emitInitialTimeChange();
+  bindDrag(uniqueId.value);
   bindMouseMove('mousemove', handleMouseMove);
   bindMouseMove('click', handleMouseClick);
   init();

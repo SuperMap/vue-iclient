@@ -11,7 +11,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import VChart from 'vue-echarts'
 import dayjs from 'dayjs'
 import { useTheme } from '@supermapgis/common/hooks/index.common'
@@ -155,13 +155,42 @@ const chartOptions = computed(() => {
   }
 })
 
+let initialDataZoomEmitted = false
+
 const onDataZoom = () => {
+  if (props.data?.length) {
+    initialDataZoomEmitted = true
+  }
   const zoom = (chartRef.value as any)?.chart?.getOption?.()?.dataZoom?.[0] || {}
   emit('datazoom', {
     startValue: zoom.startValue ?? props.startValue,
     endValue: zoom.endValue ?? props.endValue
   })
 }
+
+const emitInitialDataZoom = () => {
+  if (initialDataZoomEmitted || !props.data?.length) {
+    return
+  }
+  initialDataZoomEmitted = true
+  onDataZoom()
+}
+
+onMounted(async () => {
+  await nextTick()
+  emitInitialDataZoom()
+})
+
+watch(
+  () => props.data?.length ?? 0,
+  async (length, previousLength) => {
+    if (previousLength === 0 && length > 0) {
+      await nextTick()
+      emitInitialDataZoom()
+    }
+  },
+  { flush: 'post' }
+)
 
 defineExpose({
   chartRef

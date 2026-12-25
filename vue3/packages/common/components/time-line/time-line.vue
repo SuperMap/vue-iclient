@@ -12,7 +12,7 @@
 </template>
 
 <script lang="ts" setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import VChart from 'vue-echarts'
 import dayjs from 'dayjs'
 import { useTheme } from '@supermapgis/common/hooks/index.common'
@@ -277,6 +277,31 @@ const onTimelinePlayChanged = (params: Record<string, any>) => {
   playState.value = Boolean(params?.playState)
   emit('timelineplaychanged', params)
 }
+
+let initialSelectionEmitted = false
+const emitInitialSelection = () => {
+  if (initialSelectionEmitted || !props.data.length) {
+    return
+  }
+  initialSelectionEmitted = true
+  emit('timelinechanged', { currentIndex: props.currentIndex })
+}
+
+onMounted(async () => {
+  await nextTick()
+  emitInitialSelection()
+})
+
+watch(
+  () => props.data?.length ?? 0,
+  async (length, previousLength) => {
+    if (previousLength === 0 && length > 0) {
+      await nextTick()
+      emitInitialSelection()
+    }
+  },
+  { flush: 'post' }
+)
 
 onBeforeUnmount(() => {
   if (timer) {
