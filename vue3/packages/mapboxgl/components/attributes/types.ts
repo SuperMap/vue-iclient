@@ -173,6 +173,7 @@ type ChangeParams = [
 ]
 
 export type AttributesEvents = {
+  'refresh-data': []
   rowSelect: RowSelectParams
   change: ChangeParams
 } & MapGetterEvents

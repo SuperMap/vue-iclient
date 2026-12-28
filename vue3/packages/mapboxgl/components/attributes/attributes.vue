@@ -359,6 +359,7 @@ const refreshData = () => {
   clearSelectedRows()
   tableData.value = []
   viewModel.refresh()
+  emit('refresh-data')
 }
 
 const handleSearch = (selectedKeys: string[], confirm: () => void, dataIndex: string) => {
